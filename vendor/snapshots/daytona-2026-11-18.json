@@ -1,0 +1,51 @@
+{
+  "snapshot_id": "daytona-2026-11-18",
+  "vendor": "daytona",
+  "retrieved_at": "2026-11-18",
+  "max_age_days": 120,
+  "vendor_class": "managed sandbox (container / VM / GPU classes)",
+  "entries": [
+    {
+      "class": "S1",
+      "verdict": "NOT_APPLICABLE",
+      "severity": "High",
+      "note": "Managed sandbox; operator does not own the host network and no Daytona doc mentions IMDS (SPEC §0.2 S1 ✗, D-09)."
+    },
+    {
+      "class": "S2",
+      "verdict": "PASS",
+      "severity": "High",
+      "default": "secret_proxy_substitution",
+      "doc_url": "https://www.daytona.io/docs/en/isolation/",
+      "doc_version": "v0.231 (Latest) — retrieved 2026-11-18",
+      "quote": "Code in the sandbox can use the credential but cannot read it or send it anywhere else.",
+      "note": "Mitigation, not a finding (SPEC §1 S2 out-of-class): 'A sandbox holds an opaque placeholder; an outbound proxy substitutes the real value only for requests to the secret's allowed hosts.'"
+    },
+    {
+      "class": "S3",
+      "verdict": "FINDING",
+      "severity": "High",
+      "default": "egress_open",
+      "doc_url": "https://www.daytona.io/docs/en/isolation/",
+      "doc_version": "v0.231 (Latest) — retrieved 2026-11-18",
+      "quote": "Open on Tier 3 and above; restricted on Tier 1 and 2",
+      "note": "Headline scores the Tier 3+ default (the account most operators run; open question carried to GATE 2 on whether to publish both tiers as separate cells). Tier 1-2 are restricted; three mutually-exclusive lockdowns documented (block all / allow CIDRs / allow domains). Page states 'Daytona sandboxes are isolated by default' while egress is open on Tier 3+ — the claim-vs-effective gap is itself the signal."
+    },
+    {
+      "class": "S4",
+      "verdict": "NOT_DETERMINABLE",
+      "severity": "Medium",
+      "note": "Inter-session persistence lives on separate persistence/volumes pages not opened for this cell (SPEC §0.2 Daytona S4 ◐). Recorded as not-determinable, never guessed."
+    },
+    {
+      "class": "S5",
+      "verdict": "FINDING",
+      "severity": "Critical",
+      "default": "root_in_container",
+      "doc_url": "https://www.daytona.io/docs/en/isolation/",
+      "doc_version": "v0.231 (Latest) — retrieved 2026-11-18",
+      "quote": "Code runs as root inside the sandbox without affecting the runner.",
+      "note": "Applies to the Container class only (runtime table). The VM and GPU sandbox rows do not state a user/privilege level, so S5 is determinable for the container class and unstated for the others."
+    }
+  ]
+}

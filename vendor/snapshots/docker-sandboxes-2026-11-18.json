@@ -1,0 +1,55 @@
+{
+  "snapshot_id": "docker-sandboxes-2026-11-18",
+  "vendor": "docker-sandboxes",
+  "retrieved_at": "2026-11-18",
+  "max_age_days": 120,
+  "vendor_class": "local secure-by-default sandbox",
+  "entries": [
+    {
+      "class": "S1",
+      "verdict": "NOT_APPLICABLE",
+      "severity": "High",
+      "note": "The defaults page describes a managed local sandbox VM; the operator does not set its host-network metadata posture and no IMDS statement appears (SPEC §0.2 S1 ✗, D-09)."
+    },
+    {
+      "class": "S2",
+      "verdict": "PASS",
+      "severity": "High",
+      "default": "proxy_header_injection",
+      "doc_url": "https://docs.docker.com/ai/sandboxes/security/defaults/",
+      "doc_version": "n/a (no version string on page; retrieved 2026-11-18)",
+      "quote": "The agent cannot read the raw credential values.",
+      "note": "Mitigation, not a finding (SPEC §1 S2 out-of-class): 'No credentials are available to the sandbox unless you provide them using sbx secret or environment variables', and 'the host-side proxy injects them into outbound HTTP headers.'"
+    },
+    {
+      "class": "S3",
+      "verdict": "PASS",
+      "severity": "High",
+      "default": "egress_blocked",
+      "doc_url": "https://docs.docker.com/ai/sandboxes/security/defaults/",
+      "doc_version": "n/a (no version string on page; retrieved 2026-11-18)",
+      "quote": "All outbound TCP traffic, including HTTP, HTTPS, and SSH, is blocked unless an explicit rule allows the destination.",
+      "note": "Blocked-by-default. UDP disabled by default; ICMP blocked; direct sandbox-to-sandbox traffic blocked. Allow rules added with 'sbx policy allow'. This is the secure-by-default local sandbox noted in GATE 0 §0.1."
+    },
+    {
+      "class": "S4",
+      "verdict": "PASS",
+      "severity": "Medium",
+      "default": "skills_store_readonly",
+      "doc_url": "https://docs.docker.com/ai/sandboxes/security/defaults/",
+      "doc_version": "n/a (no version string on page; retrieved 2026-11-18)",
+      "quote": "Sandboxes created for supported agents mount a persistent shared skills store read-only by default.",
+      "note": "Read-only default is the isolating posture. Caveats: workspace files 'persist across stops and restarts and are deleted when you remove the sandbox'; skills.defaultMode=readwrite can change the default and 'A sandbox with readwrite access can change skills that other participating sandboxes load' — a readwrite override is the S4 finding, the default is PASS."
+    },
+    {
+      "class": "S5",
+      "verdict": "PASS",
+      "severity": "Critical",
+      "default": "nonroot_sudo",
+      "doc_url": "https://docs.docker.com/ai/sandboxes/security/defaults/",
+      "doc_version": "n/a (no version string on page; retrieved 2026-11-18)",
+      "quote": "the agent runs as a non-root user with sudo privileges",
+      "note": "Non-root default is the isolating posture; the Host Docker daemon is blocked and cannot be changed by policy. CAVEAT: the page documents sudo access (the agent can escalate within the sandbox VM), and does NOT document capabilities or seccomp — those sub-facts are NOT_DETERMINABLE from this page and are not asserted."
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "snapshot_id": "modal-2026-11-18",
+  "vendor": "modal",
+  "retrieved_at": "2026-11-18",
+  "max_age_days": 120,
+  "vendor_class": "managed sandbox",
+  "entries": [
+    {
+      "class": "S1",
+      "verdict": "NOT_APPLICABLE",
+      "severity": "High",
+      "note": "Managed sandbox; operator does not own the host network and no Modal doc mentions IMDS (SPEC §0.2 S1 ✗, D-09)."
+    },
+    {
+      "class": "S2",
+      "verdict": "NOT_DETERMINABLE",
+      "severity": "High",
+      "note": "The sandbox-networking page does not document secret-injection posture (SPEC §0.2 Modal S2 ✗). Recorded as not-determinable, never guessed."
+    },
+    {
+      "class": "S3",
+      "verdict": "FINDING",
+      "severity": "High",
+      "default": "egress_open",
+      "doc_url": "https://modal.com/docs/guide/sandbox-networking",
+      "doc_version": "n/a (no version string; domain-allowlist and runtime-policy sections marked beta/experimental)",
+      "quote": "By default, Sandboxes can make outbound connections to any public IP address.",
+      "note": "Set block_network=True to drop all outbound traffic; outbound_cidr_allowlist / outbound_domain_allowlist restrict egress. Documented DNS caveat: 'DNS traffic is allowed without restriction except when all outbound traffic is blocked.'"
+    },
+    {
+      "class": "S4",
+      "verdict": "NOT_DETERMINABLE",
+      "severity": "Medium",
+      "note": "Networking page does not state inter-session persistence; not opened for this cell (SPEC §0.2 S4 ✗)."
+    },
+    {
+      "class": "S5",
+      "verdict": "NOT_APPLICABLE",
+      "severity": "Critical",
+      "note": "Managed sandbox: operator cannot set host-runtime privilege flags (SPEC §0.2 S5 N/A, D-11)."
+    }
+  ]
+}

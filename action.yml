@@ -1,0 +1,225 @@
+# IsoCheck GitHub Action, published in NagaYu/isocheck-action from v1.0.0 (business Phase 2, T-13).
+# BUSINESS-PHASE1-DESIGN.md: §2.1 (① licence, ② select, ③ detect, ④ render), §2.3 (composite, Python 3.12, R-8),
+# §2.4 (layout, R-19), §3.5 (vendor/MANIFEST.json, R-5), §4 (targets, analyzed_at; R-9, R-10), §5.2 (free / paid,
+# R-11), §6.6 (diff gate, R-14), §7 (org scan, R-15), §9 (licence, exit codes; R-16 to R-18).
+#
+# Steps: the vendor check; ① licence, once per run whatever the mode (licence-prep, the actions/cache restore,
+# licence, the actions/cache save; the key is in the environment of licence-prep and licence only, and the result is
+# $work/licence.json); the scan (② ③ ④; `--tier` is the licence step's `tier` output, checked against licence.json);
+# cleanup. The organisation and benefit identifiers are IsoCheck's own (wrapper/licence_config.py, set by T-11): a
+# key is verified with Polar once per run; without a key (or on a fork's PR) nothing is sent and the run is free.
+# The paid `mode: diff` (T-6, §6) scans base-path and head-path side by side and writes isocheck-diff.json; the free
+# tier's diff is a report-only scan of the head working tree (§9.3). The paid `mode: org` (T-7, §7) scans the
+# repositories the workflow has already checked out (`repos` / `repos-file`; the Action never clones or fetches) and
+# writes isocheck-org.json; the free tier's org is a report-only scan of the working tree (§9.3).
+# Every step runs Python with -X utf8 (UTF-8 mode, not affected by -E): on Windows the pipes and files would otherwise
+# be the code page (cp1252), and a verdict with a non-ASCII character could not be passed on (T-12 fix).
+name: 'IsoCheck'
+description: 'Isolation checks for coding-agent sandboxes (devcontainer, Compose, Dockerfile).'
+inputs:
+  mode:
+    description: 'scan (default) | diff | org. diff and org are paid; in the free tier diff falls back to a report-only scan of the head working tree and org to one of the working tree (exit 0; input errors 2; §9.3).'
+    required: false
+    default: 'scan'
+  licence-key:
+    description: 'The licence key, from a secret. Empty = free tier. Not used for a pull request from a fork (always free, §9.3). Passed to the licence steps only.'
+    required: false
+    default: ''
+  path:
+    description: 'scan: the input tree (relative to the workspace). Empty = $GITHUB_WORKSPACE.'
+    required: false
+    default: ''
+  targets:
+    description: 'One target per line, "name: path [path ...]", paths relative to the tree root, passed to the detector in the order written (Compose -f order). Empty = the discovery rules (§4.2).'
+    required: false
+    default: ''
+  fail-severity:
+    description: 'Lowest severity of a FINDING that fails the run (Critical | High | Medium | Low). Passed to the detector as --fail-severity.'
+    required: false
+    default: 'High'
+  indeterminate:
+    description: 'warn (default, D-18 / A2): a target whose worst result is INDETERMINATE (detector exit 3) passes with a warning. fail: the Action exits 3.'
+    required: false
+    default: 'warn'
+  analyzed-at:
+    description: 'YYYY-MM-DD passed to the detector as --analyzed-at. Empty = the UTC date when the wrapper starts. The same value is used for base and head (diff) and for every repository (org).'
+    required: false
+    default: ''
+  out-dir:
+    description: 'Directory for reports/<n>.json (one verdict JSON per target) and the paid outputs. Empty = $RUNNER_TEMP/isocheck-out.'
+    required: false
+    default: ''
+  base-path:
+    description: 'Paid, mode diff: the base checkout, relative to the workspace (required; a sibling directory of head-path, never nested).'
+    required: false
+    default: ''
+  head-path:
+    description: 'Mode diff: the head checkout, relative to the workspace. Empty = path.'
+    required: false
+    default: ''
+  repos:
+    description: 'Paid, mode org: newline-separated paths of repositories already checked out, relative to the workspace (the Action never clones or fetches). Scanned in path order; a path that is not a directory, cannot be read or has no target is recorded and skipped; nested paths are an input error.'
+    required: false
+    default: ''
+  repos-file:
+    description: 'Paid, mode org: a file inside the workspace listing repository paths, one per line (blank lines and lines starting with # are skipped). Pooled with repos.'
+    required: false
+    default: ''
+  max-repos:
+    description: 'Paid, mode org: at most this many repositories are scanned, in path order; the rest are recorded as over-max-repos (no source for the default).'
+    required: false
+    default: '100'
+  fail-on:
+    description: 'Paid. Mode diff: loosening (default) | regression | any-change | none. Mode org: none (default, report only) | finding (the single scan''s gate over every target). Ignored in the free tier.'
+    required: false
+    default: ''
+  fail-on-claim-withdrawn:
+    description: 'Paid, mode diff: "true" also fails on claim-withdrawn. Default "false" (warning only).'
+    required: false
+    default: 'false'
+  fail-on-claim-added:
+    description: 'Paid, mode diff: "true" also fails on claim-added (a class, today S4, improved only because a claim was added). Default "false" (warning only).'
+    required: false
+    default: 'false'
+  on-licence-loss:
+    description: 'free (default): when the licence is lost (FREE_INVALID, FREE_EXPIRED), scan keeps its free exit code and diff / org become a report-only scan that exits 0. fail: the step exits at least 1 (an input error keeps 2).'
+    required: false
+    default: 'free'
+  on-input-error:
+    description: 'fail (default): a detector input error (exit 2) fails the step with 2. warn: a warning and exit 0.'
+    required: false
+    default: 'fail'
+  on-error:
+    description: 'warn (default): an internal wrapper error is a warning and the step exits 0. A vendor MANIFEST mismatch is never covered by this: it always exits 2 without running the detector.'
+    required: false
+    default: 'warn'
+outputs:
+  licence-state:
+    description: 'The licence state this run used (for example FREE_NO_KEY, FREE_UNCONFIGURED, PAID_VERIFIED); empty when licence.json could not be read (the run is then free).'
+    value: ${{ steps.scan.outputs.licence-state }}
+  exit-code:
+    description: 'The aggregated detector exit code over all targets (2 > 1 > 3 > 0), before indeterminate / on-input-error are applied.'
+    value: ${{ steps.scan.outputs.exit-code }}
+  report-paths:
+    description: 'Newline-separated paths of the verdict JSON files (one per target; byte-identical to the public CLI, I-1).'
+    value: ${{ steps.scan.outputs.report-paths }}
+  analyzed-at:
+    description: 'The analyzed_at date used for every detector run.'
+    value: ${{ steps.scan.outputs.analyzed-at }}
+  finding-count:
+    description: 'Number of FINDING class verdicts over all targets.'
+    value: ${{ steps.scan.outputs.finding-count }}
+  indeterminate-count:
+    description: 'Number of INDETERMINATE class verdicts over all targets.'
+    value: ${{ steps.scan.outputs.indeterminate-count }}
+  sarif-path:
+    description: 'Paid: path of the SARIF 2.1.0 file.'
+    value: ${{ steps.scan.outputs.sarif-path }}
+  junit-path:
+    description: 'Paid: path of the JUnit XML file.'
+    value: ${{ steps.scan.outputs.junit-path }}
+  diff-path:
+    description: 'Paid, mode diff: path of the isocheck.diff/v1 file.'
+    value: ${{ steps.scan.outputs.diff-path }}
+  org-path:
+    description: 'Paid, mode org: path of the isocheck.org-scan/v1 file.'
+    value: ${{ steps.scan.outputs.org-path }}
+  loosening-count:
+    description: 'Paid, mode diff: number of loosening entries.'
+    value: ${{ steps.scan.outputs.loosening-count }}
+  gate:
+    description: 'Paid, modes diff and org: "pass" or "fail" (empty when the gate could not be evaluated, and in mode scan).'
+    value: ${{ steps.scan.outputs.gate }}
+runs:
+  using: 'composite'
+  steps:
+    - id: py
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0 (same pin as the FlagParity build)
+      with:
+        python-version: '3.12'
+        update-environment: false
+    - id: vendor-check
+      shell: bash
+      env:
+        IC_PY: ${{ steps.py.outputs.python-path }}
+        IC_ACTION_PATH: ${{ github.action_path }}
+      run: cd "$IC_ACTION_PATH" && "$IC_PY" -E -s -B -X utf8 -m wrapper.vendor_check vendor
+    - id: init
+      shell: bash
+      run: |
+        set -euo pipefail
+        work="$(mktemp -d "${RUNNER_TEMP:?}/isocheck.XXXXXXXX")"
+        echo "work=$work" >> "$GITHUB_OUTPUT"
+    - id: licence-prep
+      shell: bash
+      env:
+        IC_PY: ${{ steps.py.outputs.python-path }}
+        IC_ACTION_PATH: ${{ github.action_path }}
+        IC_WORK: ${{ steps.init.outputs.work }}
+        IC_LICENCE_KEY: ${{ inputs.licence-key }}
+        IC_REPOSITORY: ${{ github.repository }}
+        IC_PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+      run: cd "$IC_ACTION_PATH" && "$IC_PY" -E -s -B -X utf8 -m wrapper licence-prep --work "$IC_WORK"
+    - id: cache-restore
+      if: ${{ steps.licence-prep.outputs.cache-key != '' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (same pin as the RepoGrant build)
+      with:
+        path: ${{ steps.licence-prep.outputs.cache-path }}
+        key: ${{ steps.licence-prep.outputs.cache-key }}
+        restore-keys: ${{ steps.licence-prep.outputs.cache-restore-prefix }}
+    - id: licence
+      shell: bash
+      env:
+        IC_PY: ${{ steps.py.outputs.python-path }}
+        IC_ACTION_PATH: ${{ github.action_path }}
+        IC_WORK: ${{ steps.init.outputs.work }}
+        IC_LICENCE_KEY: ${{ inputs.licence-key }}
+        IC_REPOSITORY: ${{ github.repository }}
+        IC_PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        IC_CACHE_PATH: ${{ steps.licence-prep.outputs.cache-path }}
+        IC_CACHE_HIT: ${{ steps.cache-restore.outputs.cache-hit }}
+      run: cd "$IC_ACTION_PATH" && "$IC_PY" -E -s -B -X utf8 -m wrapper licence --work "$IC_WORK"
+    - id: cache-save
+      if: ${{ steps.licence.outputs.cache-save == 'true' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (same pin as the RepoGrant build)
+      with:
+        path: ${{ steps.licence-prep.outputs.cache-path }}
+        key: ${{ steps.licence-prep.outputs.cache-key }}
+    - id: scan
+      shell: bash
+      env:
+        IC_PY: ${{ steps.py.outputs.python-path }}
+        IC_ACTION_PATH: ${{ github.action_path }}
+        IC_WORK: ${{ steps.init.outputs.work }}
+        IC_TIER: ${{ steps.licence.outputs.tier }}
+        IC_MODE: ${{ inputs.mode }}
+        IC_PATH: ${{ inputs.path }}
+        IC_TARGETS: ${{ inputs.targets }}
+        IC_FAIL_SEVERITY: ${{ inputs.fail-severity }}
+        IC_INDETERMINATE: ${{ inputs.indeterminate }}
+        IC_ANALYZED_AT: ${{ inputs.analyzed-at }}
+        IC_OUT_DIR: ${{ inputs.out-dir }}
+        IC_HEAD_PATH: ${{ inputs.head-path }}
+        IC_BASE_PATH: ${{ inputs.base-path }}
+        IC_FAIL_ON: ${{ inputs.fail-on }}
+        IC_FAIL_ON_CLAIM_WITHDRAWN: ${{ inputs.fail-on-claim-withdrawn }}
+        IC_FAIL_ON_CLAIM_ADDED: ${{ inputs.fail-on-claim-added }}
+        IC_REPOS: ${{ inputs.repos }}
+        IC_REPOS_FILE: ${{ inputs.repos-file }}
+        IC_MAX_REPOS: ${{ inputs.max-repos }}
+        IC_ON_INPUT_ERROR: ${{ inputs.on-input-error }}
+        IC_ON_ERROR: ${{ inputs.on-error }}
+        IC_ON_LICENCE_LOSS: ${{ inputs.on-licence-loss }}
+        IC_LICENCE_KEY_GIVEN: ${{ inputs.licence-key != '' }}
+        IC_REPOSITORY: ${{ github.repository }}
+        IC_PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+      run: cd "$IC_ACTION_PATH" && "$IC_PY" -E -s -B -X utf8 -m wrapper scan --work "$IC_WORK" --tier "${IC_TIER:-free}"
+    - id: cleanup
+      if: ${{ always() && steps.init.outputs.work != '' }}
+      shell: bash
+      env:
+        IC_PY: ${{ steps.py.outputs.python-path }}
+        IC_ACTION_PATH: ${{ github.action_path }}
+        IC_WORK: ${{ steps.init.outputs.work }}
+        IC_CACHE_PATH: ${{ steps.licence-prep.outputs.cache-path }}
+      run: cd "$IC_ACTION_PATH" && "$IC_PY" -E -s -B -X utf8 -m wrapper cleanup --work "$IC_WORK"

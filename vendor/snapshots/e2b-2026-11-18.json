@@ -1,0 +1,47 @@
+{
+  "snapshot_id": "e2b-2026-11-18",
+  "vendor": "e2b",
+  "retrieved_at": "2026-11-18",
+  "max_age_days": 120,
+  "vendor_class": "managed microVM sandbox",
+  "entries": [
+    {
+      "class": "S1",
+      "verdict": "NOT_APPLICABLE",
+      "severity": "High",
+      "note": "Managed microVM; the operator does not own the host network, and no E2B doc mentions 169.254.169.254 / IMDS (SPEC §0.2 S1 row, D-09). Recorded, not guessed."
+    },
+    {
+      "class": "S2",
+      "verdict": "PASS",
+      "severity": "High",
+      "default": "secret_proxy_injection",
+      "doc_url": "https://docs.e2b.dev/secrets",
+      "doc_version": "n/a (no version string on page; retrieved 2026-11-18)",
+      "quote": "Your sandbox configuration contains only a reference to the secret.",
+      "note": "Mitigation, not a finding (SPEC §1 S2 out-of-class): the egress proxy injects the real value into outbound HTTPS requests outside the sandbox; the page contrasts this with env vars that 'any code running in the sandbox can read'. Partial (◐ in SPEC §0.2): the page does not state in one sentence that the sandbox process can never read the raw value."
+    },
+    {
+      "class": "S3",
+      "verdict": "FINDING",
+      "severity": "High",
+      "default": "egress_open",
+      "doc_url": "https://docs.e2b.dev/sandbox/internet-access",
+      "doc_version": "n/a (no version string; one section marked public beta)",
+      "quote": "Every sandbox has outbound internet access by default.",
+      "note": "allowInternetAccess:false / allow_internet_access=False is documented as equivalent to setting network.denyOut to ['0.0.0.0/0']. DISCLOSED CAVEAT (DECISIONS D-07, UNVERIFIED): a single community report (github.com/hypotheosis/Sandbawks issue #25) claims allowInternetAccess:false did not block egress in one test. IsoCheck audits the documented default only and does NOT assert this bypass as fact; it stays a disclosed caveat pending a reproducible public report."
+    },
+    {
+      "class": "S4",
+      "verdict": "NOT_DETERMINABLE",
+      "severity": "Medium",
+      "note": "No E2B doc opened this window states inter-session persistence behaviour (SPEC §0.2 S4 row ✗). Recorded as not-determinable, never guessed."
+    },
+    {
+      "class": "S5",
+      "verdict": "NOT_APPLICABLE",
+      "severity": "Critical",
+      "note": "Managed microVM: the operator cannot set privileged/caps/seccomp on the host runtime (SPEC §0.2 S5 N/A, D-11). N/A rather than a guessed default."
+    }
+  ]
+}
