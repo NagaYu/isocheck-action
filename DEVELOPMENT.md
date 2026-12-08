@@ -232,7 +232,8 @@ in `vendor/`.
 
    must print the development commit's trees (`git rev-parse NEW_COMMIT:isocheck NEW_COMMIT:snapshots`).
 4. **Pins.** In `tools/pins.py`: `SOURCE_ISOCHECK_TREE`, `EXCEPTIONS` (add the new entry with its before and after
-   blobs), `SNAPSHOTS_TREE` if the snapshots changed, `PUBLIC_RELEASE_TAG`. Two limits of the current tooling, to be
+   blobs), `SNAPSHOTS_TREE` if the snapshots changed, `PUBLIC_RELEASE_TAG` and `PUBLIC_RELEASE_COMMIT` (the commit
+   the new tag points to). Two limits of the current tooling, to be
    changed in the same task if they apply: an exception may not touch a file that E-1 or E-2 already changed (one
    before / after pair per path), and the file set must equal the baseline's (no file added or removed;
    `ISOCHECK_FILES` 18).
@@ -243,10 +244,9 @@ in `vendor/`.
    python3 -I -B action/tools/build_vendor.py --commit NEW_COMMIT --pyyaml-site <site>
    ```
 
-   `MANIFEST.json` is regenerated. `build_vendor.py` still writes `public_release.commit` and `isocheck_tree` as
-   `null` (written before T-13); once the public release exists it must record them, and then `verify_source.py`
-   check 6 compares them. The option to record the public release is not built yet: it is scheduled as a task
-   after T-13 (owner decision 2026-12-05; `BUSINESS-PHASE2-14.md` §3.2).
+   `MANIFEST.json` is regenerated. `build_vendor.py` reads `public_release.commit` and `isocheck_tree` from the
+   public clone's `PUBLIC_RELEASE_TAG` and refuses unless the tag is `PUBLIC_RELEASE_COMMIT` and its `isocheck/` is
+   `SOURCE_ISOCHECK_TREE`; `verify_source.py` checks 1 and 6 compare them again. This is why step 3 comes first.
 6. **Identity**: the two checks in "Commands" and `-p test_vendor_identity.py`. Rebuilding twice gives the same
    bytes.
 7. **I-1 again.** The I-1 tests run the public CLI from `git archive` of `MANIFEST.json`'s `source.commit` (not

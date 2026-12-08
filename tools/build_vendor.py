@@ -19,6 +19,7 @@ Either way the build aborts, leaving --out untouched, unless:
     pinned before / after blobs, and no file is added or removed;
   - snapshots/ hashes to 1597cabb (4 files);
   - LICENSE in the public clone at tag v1.0.1 is the pinned blob;
+  - the public clone's tag v1.1.0 (public_release) is the pinned commit and its isocheck/ is the tree above;
   - every PyYAML 6.0.3 file matches the installed wheel's RECORD (sha256) and, if available, the FlagParity build's
     vendor/MANIFEST.sha256 ("the same PyYAML as FlagParity").
 Copies are byte for byte. MANIFEST.json is written with sorted keys and no timestamps, so a rebuild from the same
@@ -147,6 +148,18 @@ def read_license(clone):
     return data
 
 
+def read_public_release(clone):
+    commit = git_text(clone, "rev-parse", "--verify", pins.PUBLIC_RELEASE_TAG + "^{commit}")
+    if commit != pins.PUBLIC_RELEASE_COMMIT:
+        raise BuildError("tag %s in %s is %s, expected %s"
+                         % (pins.PUBLIC_RELEASE_TAG, clone, commit, pins.PUBLIC_RELEASE_COMMIT))
+    tree = git_text(clone, "rev-parse", commit + ":isocheck")
+    if tree != pins.SOURCE_ISOCHECK_TREE:
+        raise BuildError("isocheck/ at %s is tree %s, expected the source tree %s"
+                         % (pins.PUBLIC_RELEASE_TAG, tree, pins.SOURCE_ISOCHECK_TREE))
+    return commit, tree
+
+
 def read_pyyaml(site, fp_manifest):
     info = os.path.join(site, "pyyaml-%s.dist-info" % pins.PYYAML_VERSION)
     record = {}
@@ -183,7 +196,7 @@ def read_pyyaml(site, fp_manifest):
     return payload, fp_checked
 
 
-def build_manifest(commit, iso_tree, snap_tree, files, fp_checked):
+def build_manifest(commit, iso_tree, snap_tree, files, fp_checked, release):
     return {
         "schema": SCHEMA,
         "source": {
@@ -203,9 +216,9 @@ def build_manifest(commit, iso_tree, snap_tree, files, fp_checked):
         "public_release": {
             "repo": pins.PUBLIC_REPO,
             "tag": pins.PUBLIC_RELEASE_TAG,
-            "commit": None,
-            "isocheck_tree": None,
-            "state": "not released (T-13); fill in after the release, then isocheck_tree must equal source.isocheck_tree",
+            "commit": release[0],
+            "isocheck_tree": release[1],
+            "state": "released 2026-12-07 (T-13); isocheck_tree equals source.isocheck_tree",
         },
         "vendor_license": {
             "repo": pins.PUBLIC_REPO,
@@ -249,6 +262,7 @@ def main(argv):
             commit, payload = read_worktree(dev_repo)
         iso_tree, snap_tree = check_detector(dev_repo, payload)
         payload["LICENSE"] = read_license(clone)
+        release = read_public_release(clone)
         yml, fp_checked = read_pyyaml(site, fp_manifest)
         payload.update(yml)
     except (BuildError, OSError) as exc:
@@ -266,7 +280,7 @@ def main(argv):
             source = "PyYAML %s wheel" % pins.PYYAML_VERSION
         files.append({"path": path, "source": source, "git_blob": gitobj.blob_sha1(data),
                       "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)})
-    manifest = build_manifest(commit, iso_tree, snap_tree, files, fp_checked)
+    manifest = build_manifest(commit, iso_tree, snap_tree, files, fp_checked, release)
 
     # write to a fresh directory next to --out, then swap, so a failure never leaves a half-built vendor/
     parent = os.path.dirname(out)

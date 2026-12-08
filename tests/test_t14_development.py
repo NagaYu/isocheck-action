@@ -171,8 +171,11 @@ class Commands(unittest.TestCase):
             cv = read(os.path.join(DEV_REPO, "reports", "business-phase2-8", "cross_version.py"))
             self.assertIn('"--out"', cv)
             self.assertIn('"--work"', cv)
-        self.assertIn('"commit": None', bv)       # still null: M4 step 5 says so; change both together
+        self.assertNotIn('"commit": None', bv)    # recorded from the public clone since the sales start; M4 step 5
+        self.assertIn("def read_public_release(clone)", bv)
         self.assertIn("`public_release.commit`", DOC)
+        self.assertIn("`PUBLIC_RELEASE_COMMIT`", DOC)
+        self.assertNotIn("not built yet", DOC)
 
 
 class Values(unittest.TestCase):
@@ -198,7 +201,8 @@ class Values(unittest.TestCase):
         self.assertIn("`vendor/isocheck/` (%d files), `vendor/snapshots/` (%d), `vendor/yaml/` (PyYAML %s, %d + LICENSE)"
                       % (pins.ISOCHECK_FILES, pins.SNAPSHOT_FILES, pins.PYYAML_VERSION, pins.PYYAML_FILES - 1), FLAT)
         self.assertIn("pyyaml-%s.dist-info" % pins.PYYAML_VERSION, DOC)
-        for name in ("SOURCE_ISOCHECK_TREE", "EXCEPTIONS", "SNAPSHOTS_TREE", "PUBLIC_RELEASE_TAG"):
+        for name in ("SOURCE_ISOCHECK_TREE", "EXCEPTIONS", "SNAPSHOTS_TREE", "PUBLIC_RELEASE_TAG",
+                     "PUBLIC_RELEASE_COMMIT"):
             self.assertTrue(hasattr(pins, name), name)
             self.assertIn("`%s`" % name, DOC)
 

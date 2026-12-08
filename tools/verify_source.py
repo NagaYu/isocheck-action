@@ -15,7 +15,8 @@ What it checks (blob and tree SHA-1s are recomputed from the vendored bytes, not
   4. vendor/snapshots/ recomputes to source.snapshots_tree (1597cabb), which is also the development repository's
      snapshots/ tree (at source.commit, or at HEAD before the commit).
   5. vendor/LICENSE is the recorded blob, and the public clone's LICENSE at the recorded tag is that blob.
-  6. Once public_release.commit is filled in (after T-13): its isocheck_tree equals source.isocheck_tree.
+  6. public_release (filled in since T-13; repo, tag and commit are compared in 1): its isocheck_tree equals
+     source.isocheck_tree.
 Check 1 (sha256 of every vendored file against MANIFEST "files") is wrapper/vendor_check.py; run both.
 """
 import json
@@ -83,6 +84,8 @@ def verify(vendor_dir, dev_repo, public_clone=None):
               ("baseline.isocheck_tree", base.get("isocheck_tree"), pins.BASELINE_ISOCHECK_TREE),
               ("source.isocheck_tree", src.get("isocheck_tree"), pins.SOURCE_ISOCHECK_TREE),
               ("source.snapshots_tree", src.get("snapshots_tree"), pins.SNAPSHOTS_TREE),
+              ("public_release", [(m.get("public_release") or {}).get(k) for k in ("repo", "tag", "commit")],
+               [pins.PUBLIC_REPO, pins.PUBLIC_RELEASE_TAG, pins.PUBLIC_RELEASE_COMMIT]),
               ("exceptions", [(e.get("id"), e.get("path"), e.get("baseline_blob"), e.get("blob"))
                               for e in m.get("exceptions") or []],
                [(e["id"], e["path"], e["baseline_blob"], e["blob"]) for e in pins.EXCEPTIONS])]
@@ -162,10 +165,17 @@ def verify(vendor_dir, dev_repo, public_clone=None):
         except RuntimeError as exc:
             errors.append(str(exc))
 
-    # 6. public release (after T-13 only)
+    # 6. public release (filled in since T-13)
     rel = m.get("public_release") or {}
-    if rel.get("commit") and rel.get("isocheck_tree") != pins.SOURCE_ISOCHECK_TREE:
+    if rel.get("isocheck_tree") != pins.SOURCE_ISOCHECK_TREE:
         errors.append("public_release.isocheck_tree %r is not the source tree" % rel.get("isocheck_tree"))
+    if public_clone and os.path.isdir(public_clone):
+        try:
+            got = _git(public_clone, "rev-parse", pins.PUBLIC_RELEASE_TAG + "^{commit}").strip()
+            if got != pins.PUBLIC_RELEASE_COMMIT:
+                errors.append("public clone tag %s is %s" % (pins.PUBLIC_RELEASE_TAG, got))
+        except RuntimeError as exc:
+            errors.append(str(exc))
     return errors
 
 

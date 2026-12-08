@@ -331,7 +331,60 @@ class Published(unittest.TestCase):
         self.assertIn("On all three the verdict JSON was byte-identical", how)
         self.assertIn("go stale on 2027-03-19", readme)
         self.assertIn("2027-03-19", read("SNAPSHOTS.md"))
-        self.assertIn("The checkout link is not published in this README yet.", readme)
+
+
+# ================================================================================================== sales start
+# The sales start (BUSINESS-SALES-START.md): the README's price line names the checkout, the support contact is the
+# product's own alias (never a personal address), and MANIFEST records the public release the bundle is tied to.
+CURRENT_VERSION = "v1.0.1"
+CHECKOUT_URL = "https://buy.polar.sh/polar_cl_Wv8g8vsFFHTPExyv3x4oS1ErvBbsTKUjmg9I021cgqi"
+SUPPORT = "isocheck@icloud.com"
+PUBLIC_RELEASE = {"repo": "NagaYu/isocheck", "tag": "v1.1.0", "commit": "d9c675e4c941f9c442725b19e4e24ac604c3af51"}
+NOT_ON_SALE = ("checkout link is not published", "not published in this README", "sales have not started",
+               "sales start", "not on sale", "not for sale", "not sold yet", "cannot be bought")
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+
+
+class SalesStart(unittest.TestCase):
+    def test_price_line_names_the_checkout(self):
+        paid = flat(section(read("README.md"), "Free and paid"))
+        self.assertIn("Licence keys are sold through Polar, the merchant of record. Buy a licence key: <%s>"
+                      % CHECKOUT_URL, paid)
+        self.assertRegex(CHECKOUT_URL, r"^https://buy\.polar\.sh/polar_cl_[A-Za-z0-9]+$")
+        self.assertEqual(read("README.md").count(CHECKOUT_URL), 1)
+
+    def test_no_not_on_sale_wording(self):
+        for name in PUBLISHED_DOCS + ("action.yml",):
+            low = flat(read(name)).lower()
+            for phrase in NOT_ON_SALE:
+                with self.subTest(doc=name, phrase=phrase):
+                    self.assertNotIn(phrase.lower(), low)
+
+    def test_support_contact_is_the_alias(self):
+        self.assertIn("Contact for questions and reports: %s." % SUPPORT, flat(section(read("README.md"), "Limits")))
+        self.assertEqual(flat(section(read("EULA.md"), "9. Contact")), "Questions and reports: %s." % SUPPORT)
+        self.assertIn("Report vulnerabilities by e-mail to %s (the contact in `EULA.md` §9). No response time is "
+                      "promised." % SUPPORT,
+                      flat(section(read("LICENSE-PAID-TERMS.md"), "8. Security vulnerabilities (outline item 5)")))
+        for name in PUBLISHED_DOCS + ("action.yml",):
+            with self.subTest(doc=name):
+                self.assertEqual(set(EMAIL.findall(read(name))) - {SUPPORT}, set())
+                self.assertNotIn("portfolio", read(name))
+                self.assertNotIn("No private channel", read(name))
+
+    def test_public_release_is_recorded(self):
+        rel = manifest()["public_release"]
+        self.assertEqual({k: rel[k] for k in PUBLIC_RELEASE}, PUBLIC_RELEASE)
+        self.assertEqual(rel["isocheck_tree"], manifest()["source"]["isocheck_tree"])
+        self.assertNotIn("not released", rel["state"])
+        self.assertTrue(rel["state"].startswith("released 2026-12-07"))
+
+    def test_first_version_and_terms_version_are_unchanged(self):
+        # the sales start is v1.0.1; the applicability sentences keep naming the first published version
+        self.assertIn(EULA_APPLIES, flat(header("EULA.md")))
+        self.assertIn(TERMS_APPLIES, flat(header("LICENSE-PAID-TERMS.md")))
+        self.assertIn(TERMS_VERSION, read("LICENSE-PAID-TERMS.md"))
+        self.assertNotIn(CURRENT_VERSION, read("EULA.md") + read("LICENSE-PAID-TERMS.md"))
 
 
 # ================================================================================================== action.yml
@@ -684,7 +737,7 @@ class Bundle(unittest.TestCase):
         self.assertEqual(code(v["The verdict JSON format"]), launcher.SCHEMA_VERSION)
         self.assertEqual(code(v["PyYAML (bundled)"]), m["third_party"][0]["version"])
         self.assertEqual(code(v["Python on the runner"]), step(action_yml(), "py")["with"]["python-version"])
-        self.assertEqual(code(v["This Action"]), "v1.0.0")
+        self.assertEqual(code(v["This Action"]), CURRENT_VERSION)
         self.assertIn("`v1`", v["This Action"])
         self.assertEqual(ticks(v["The public command line it matches"])[0], m["public_release"]["repo"])
         self.assertEqual(ticks(v["The public command line it matches"])[1], m["public_release"]["tag"])

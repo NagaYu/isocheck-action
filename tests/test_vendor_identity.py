@@ -328,6 +328,8 @@ class TestCheck2(VendorCopy):
             "exception dropped": lambda m: m["exceptions"].pop(),
             "source tree": lambda m: m["source"].update(isocheck_tree="0" * 40),
             "public release tree": lambda m: m["public_release"].update(commit="0" * 40, isocheck_tree="1" * 40),
+            "public release commit": lambda m: m["public_release"].update(commit="0" * 40),
+            "public release emptied": lambda m: m["public_release"].update(commit=None, isocheck_tree=None),
         }
         for name, edit in edits.items():
             with self.subTest(edit=name):

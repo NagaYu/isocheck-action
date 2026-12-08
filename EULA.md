@@ -101,5 +101,4 @@ The Action is not listed on GitHub Marketplace.
 
 ## 9. Contact
 
-Questions and reports: the contact page that the public repository's `LICENSE` gives
-(https://nagayu-portfolio.nagayu.workers.dev/en).
+Questions and reports: isocheck@icloud.com.

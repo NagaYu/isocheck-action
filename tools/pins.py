@@ -35,8 +35,10 @@ PUBLIC_LICENSE_COMMIT = "1d574d2de292101a874708d436ea8157ada0f34c"   # tag v1.0.
 PUBLIC_LICENSE_TAG = "v1.0.1"
 PUBLIC_LICENSE_BLOB = "5852b3523f2a47b6c00a380b026348b2dda51a33"
 
-# The public release the Action will be tied to (§3.6, R-6). Not released yet (T-13).
+# The public release the Action is tied to (§3.6, R-6), released 2026-12-07 (T-13). Its isocheck/ tree must be
+# SOURCE_ISOCHECK_TREE; build_vendor.py reads both from the public clone's tag and refuses otherwise.
 PUBLIC_RELEASE_TAG = "v1.1.0"
+PUBLIC_RELEASE_COMMIT = "d9c675e4c941f9c442725b19e4e24ac604c3af51"
 
 PYYAML_VERSION = "6.0.3"
 PYYAML_FILES = 18   # 17 pure-Python modules + LICENSE (no C extension, no _yaml shim)

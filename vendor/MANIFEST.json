@@ -310,10 +310,10 @@
     }
   ],
   "public_release": {
-    "commit": null,
-    "isocheck_tree": null,
+    "commit": "d9c675e4c941f9c442725b19e4e24ac604c3af51",
+    "isocheck_tree": "eb67cda394376aff91f0c572eff76ea6d290837f",
     "repo": "NagaYu/isocheck",
-    "state": "not released (T-13); fill in after the release, then isocheck_tree must equal source.isocheck_tree",
+    "state": "released 2026-12-07 (T-13); isocheck_tree equals source.isocheck_tree",
     "tag": "v1.1.0"
   },
   "schema": "isocheck.vendor-manifest/v1",

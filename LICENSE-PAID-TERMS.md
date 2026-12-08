@@ -98,8 +98,8 @@ the full record.
 
 The Action reads configuration files that may come from untrusted sources (for example pull requests). A parser
 fault in the bundled detector or the wrapper — an uncaught exception, excessive use of memory or time, or reading
-outside the tree — is treated as a vulnerability. No private channel for reporting vulnerabilities has been set up;
-report them through the contact in `EULA.md` §9. No response time is promised.
+outside the tree — is treated as a vulnerability. Report vulnerabilities by e-mail to isocheck@icloud.com (the
+contact in `EULA.md` §9). No response time is promised.
 
 ## 9. Data
 

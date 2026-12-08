@@ -27,7 +27,7 @@ is fixed in 1.1.0; GATE 2 was not re-run. Details: [GATE 2 for this version](#ga
 
 | Part | Version | Where it shows |
 |---|---|---|
-| This Action | `v1.0.0` (major tag `v1`) | `uses: NagaYu/isocheck-action@v1` |
+| This Action | `v1.0.1` (major tag `v1`) | `uses: NagaYu/isocheck-action@v1` |
 | The bundled detector | `1.1.0` | `isocheck_version` in every verdict JSON |
 | The verdict JSON format | `1` | `schema_version` in every verdict JSON |
 | The bundled vendor snapshots | captured `2026-11-18` (stale from 2027-03-19) | `snapshots_used` in a verdict; `SNAPSHOTS.md` |
@@ -119,8 +119,8 @@ defaults only — it does not run anything, probe a running sandbox or say wheth
 - **You may gate on the free output**: failing a job or blocking a merge on the free exit code, the verdict JSON or
   the annotations is allowed (`EULA.md` §2).
 - **Price**: US$240 per GitHub account for 12 months, a single payment that does not renew automatically
-  (`LICENSE-PAID-TERMS.md` §5). Licence keys are sold through Polar, the merchant of record. The checkout link is
-  not published in this README yet.
+  (`LICENSE-PAID-TERMS.md` §5). Licence keys are sold through Polar, the merchant of record. Buy a licence key:
+  <https://buy.polar.sh/polar_cl_Wv8g8vsFFHTPExyv3x4oS1ErvBbsTKUjmg9I021cgqi>
 - What you buy is the semantic diff and the organisation-wide scan. SARIF and JUnit come with them and are not sold
   on their own.
 
@@ -494,8 +494,7 @@ byte-identical with the network blocked. Locally the outputs were also byte-iden
 - GATE 2 for this detector is FAIL (v5); see above.
 - The Action's code is public; the limits of the free tier are set by `EULA.md`, not by technical means.
 - The Action is not listed on GitHub Marketplace.
-- Contact for questions and reports: the contact page named in the public repository's `LICENSE`
-  (https://nagayu-portfolio.nagayu.workers.dev/en).
+- Contact for questions and reports: isocheck@icloud.com.
 
 ## Licences
 
