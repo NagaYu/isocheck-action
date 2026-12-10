@@ -223,3 +223,6 @@ runs:
         IC_WORK: ${{ steps.init.outputs.work }}
         IC_CACHE_PATH: ${{ steps.licence-prep.outputs.cache-path }}
       run: cd "$IC_ACTION_PATH" && "$IC_PY" -E -s -B -X utf8 -m wrapper cleanup --work "$IC_WORK"
+branding:
+  icon: 'shield'
+  color: 'purple'
