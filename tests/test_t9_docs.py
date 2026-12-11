@@ -943,7 +943,7 @@ class LicenceTexts(unittest.TestCase):
         for p in ("not an observation of a running sandbox", "failed its sealed GATE 2 (holdout v5: FAIL)",
                   "fixed in version 1.1.0", "GATE 2 was not run again"):
             self.assertIn(p, s6)
-        self.assertEqual(flat(section(eula, "8. GitHub Marketplace")), "The Action is not listed on GitHub Marketplace.")
+        self.assertEqual(flat(section(eula, "8. GitHub Marketplace")), "The Action is listed on GitHub Marketplace.")
         self.assertIn("this licence grants nothing in it.", flat(section(eula, "4. Ownership")))
 
     def test_paid_terms_have_the_ten_outline_items(self):

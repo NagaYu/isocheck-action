@@ -97,7 +97,7 @@ using the Action. Later versions of the Action may be offered on other terms, or
 
 ## 8. GitHub Marketplace
 
-The Action is not listed on GitHub Marketplace.
+The Action is listed on GitHub Marketplace.
 
 ## 9. Contact
 
