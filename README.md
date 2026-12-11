@@ -493,7 +493,6 @@ byte-identical with the network blocked. Locally the outputs were also byte-iden
 - The vendor snapshots are frozen at 2026-11-18 and go stale on 2027-03-19 (`SNAPSHOTS.md`).
 - GATE 2 for this detector is FAIL (v5); see above.
 - The Action's code is public; the limits of the free tier are set by `EULA.md`, not by technical means.
-- The Action is not listed on GitHub Marketplace.
 - Contact for questions and reports: isocheck@icloud.com.
 
 ## Licences
