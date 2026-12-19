@@ -119,7 +119,8 @@ defaults only — it does not run anything, probe a running sandbox or say wheth
 - **You may gate on the free output**: failing a job or blocking a merge on the free exit code, the verdict JSON or
   the annotations is allowed (`EULA.md` §2).
 - **Price**: US$240 per GitHub account for 12 months, a single payment that does not renew automatically
-  (`LICENSE-PAID-TERMS.md` §5). Licence keys are sold through Polar, the merchant of record. Buy a licence key:
+  (`LICENSE-PAID-TERMS.md` §5); refund within 14 days (§12). Licence keys are sold through Polar, the merchant of
+  record. Buy a licence key:
   <https://buy.polar.sh/polar_cl_Wv8g8vsFFHTPExyv3x4oS1ErvBbsTKUjmg9I021cgqi>
 - What you buy is the semantic diff and the organisation-wide scan. SARIF and JUnit come with them and are not sold
   on their own.
