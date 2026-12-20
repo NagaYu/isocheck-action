@@ -285,13 +285,15 @@ class TestLauncher(ScanCase):
         self.assertEqual(res["verdict"]["inputs"][0]["path"], "-agent.yaml")
 
     def test_garbage_from_detector_is_internal(self):
+        """Action fix (ACTION-AUDIT.md A-1): a detector that ran and printed no verdict is the target's input error
+        ("crash"); only a detector that could not be started is "internal"."""
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         fake = os.path.join(tmp, "fakepy")
         write_tree(tmp, {"fakepy": "#!/bin/sh\necho not-json\nexit 1\n"})
         os.chmod(fake, 0o755)
         res = launcher.run(VENDOR, tmp, ["compose.yaml"], AT, "High", python=fake)
-        self.assertEqual((res["kind"], res["code"]), ("internal", 1))
+        self.assertEqual((res["kind"], res["code"], res["crash"]), ("input-error", 1, True))
         res = launcher.run(VENDOR, tmp, ["compose.yaml"], AT, "High", python=os.path.join(tmp, "nope"))
         self.assertEqual((res["kind"], res["code"]), ("internal", None))
 
@@ -692,10 +694,18 @@ class TestExitCodeRuns(ScanCase):
         fake = os.path.join(tmp, "fakepy")
         write_tree(tmp, {"fakepy": "#!/bin/sh\necho Traceback >&2\nexit 1\n"})
         os.chmod(fake, 0o755)
+        # Action fix (A-1): a detector that ran and stopped without a verdict is the target's input error: 2 by
+        # default (on-input-error: fail), 0 and a warning with on-input-error: warn; on-error does not apply
         s = self.scan({"compose.yaml": S3_BASE}, python=fake)
+        self.assertEqual((s.code, s.outputs["exit-code"]), (2, "2"))
+        self.assertIn("input error: the detector stopped on this target's files without a verdict", s.log)
+        s = self.scan({"compose.yaml": S3_BASE}, python=fake, on_input_error="warn")
+        self.assertEqual(s.code, 0)
+        # a detector that cannot be started is still an internal error (on-error)
+        s = self.scan({"compose.yaml": S3_BASE}, python=os.path.join(tmp, "nope"))
         self.assertEqual((s.code, s.outputs["exit-code"]), (0, "0"))
         self.assertIn("no verdict (internal error)", s.log)
-        s = self.scan({"compose.yaml": S3_BASE}, python=fake, on_error="fail")
+        s = self.scan({"compose.yaml": S3_BASE}, python=os.path.join(tmp, "nope"), on_error="fail")
         self.assertEqual(s.code, 2)
 
 
@@ -808,7 +818,7 @@ class TestWindowsStdio(ScanCase):
         control = self.detect(tree, without_utf8_mode(cmd), env)
         self.assertEqual(control.stdout, b"", "control: the locale does not reproduce the Windows failure")
         self.assertIn(b"UnicodeEncodeError", control.stderr)
-        self.assertEqual(self.run_launcher(tree, env, control=True)["kind"], "internal")
+        self.assertEqual(self.run_launcher(tree, env, control=True)["kind"], "input-error")   # "internal" before A-1
         fixed = self.detect(tree, cmd, env)
         self.assertEqual((fixed.returncode, fixed.stdout), (1, normal.stdout), fixed.stderr)
         res = self.run_launcher(tree, env, control=False)
@@ -825,7 +835,7 @@ class TestWindowsStdio(ScanCase):
         self.assertEqual(control.returncode, 1)
         self.assertIn(b"\xe9", control.stdout)
         self.assertRaises(UnicodeDecodeError, control.stdout.decode, "utf-8")
-        self.assertEqual(self.run_launcher(tree, env, control=True)["kind"], "internal")
+        self.assertEqual(self.run_launcher(tree, env, control=True)["kind"], "input-error")   # "internal" before A-1
         fixed = self.detect(tree, cmd, env)
         self.assertEqual((fixed.returncode, fixed.stdout), (1, normal.stdout), fixed.stderr)
         self.assertEqual(self.run_launcher(tree, env, control=False)["kind"], "verdict")
@@ -858,8 +868,10 @@ class TestWindowsStdio(ScanCase):
         real = launcher.command
         with mock.patch.object(launcher, "command", lambda *a: without_utf8_mode(real(*a))):
             control.run()
-        self.assertEqual(control.code, 0, "control: the T-12 symptom (exit 0) was not reproduced")
-        self.assertIn("internal error", control.log)
+        # the control still loses the verdict (the T-12 cause); since the Action fix A-1 that fails the step (2)
+        # instead of passing with exit 0 (the T-12 symptom)
+        self.assertEqual(control.code, 2, "control: the lost verdict was not reproduced")
+        self.assertIn("without a verdict", control.log)
         self.assertFalse(os.path.exists(os.path.join(control.reports, "1.json")))
         fixed = Scan(OUTSIDE_CODE_PAGE)
         self.addCleanup(fixed.cleanup)

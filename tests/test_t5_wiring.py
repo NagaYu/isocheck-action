@@ -185,6 +185,9 @@ class Pipeline(object):
         self.out_dir = os.path.join(self.rt, entry.OUT_DIR_DEFAULT)
         return self
 
+    def out_dir_default(self):
+        return os.path.join(self.rt, entry.OUT_DIR_DEFAULT)
+
     def reports(self):
         return [p for p in self.scan_out.get("report-paths", "").split("\n") if p]
 
@@ -362,10 +365,28 @@ class StatesThroughTheScan(Base):
         p = self.run_pipe(name="stale-paid", behaviour=("200", F.FAR_EXPIRY), store=store)
         out = p.out_dir
         self.assertEqual(self.paid_files(p), [sarif.FILE_NAME, junit.FILE_NAME])
-        # the same out-dir, now free (FREE_INVALID)
+        # the same out-dir contents, now free (FREE_INVALID). Action fix (ACTION-AUDIT.md A-5): an out-dir must be in
+        # the run's workspace or RUNNER_TEMP, so the free run gets the paid run's files in its own default out-dir
+        # (before: out-dir=<the paid run's RUNNER_TEMP>/isocheck-out, now an input error; FreeRunOutDir below).
         self.fake.behaviours[F.key("stale-free")] = ("404",)
-        q = Pipeline(self.fake, store, FINDING_TREE, key=F.key("stale-free"), out_dir=out).run()
-        self.assertEqual((q.licence_json["state"], sorted(os.listdir(out))), ("FREE_INVALID", ["reports"]))
+        seeded = []
+
+        def seed(q):
+            shutil.copytree(out, q.out_dir_default())
+            seeded.extend(sorted(os.listdir(q.out_dir_default())))
+        q = Pipeline(self.fake, store, FINDING_TREE, key=F.key("stale-free")).run(before_scan=seed)
+        self.assertEqual(seeded, [sarif.FILE_NAME, junit.FILE_NAME, "reports"])
+        self.assertEqual((q.licence_json["state"], sorted(os.listdir(q.out_dir))), ("FREE_INVALID", ["reports"]))
+
+    def test_out_dir_of_another_run_is_an_input_error(self):
+        """A-5: an absolute out-dir outside the workspace and RUNNER_TEMP is an input error; nothing there changes."""
+        store = {}
+        p = self.run_pipe(name="stale-paid-2", behaviour=("200", F.FAR_EXPIRY), store=store)
+        self.fake.behaviours[F.key("stale-free-2")] = ("404",)
+        q = Pipeline(self.fake, store, FINDING_TREE, key=F.key("stale-free-2"), out_dir=p.out_dir).run()
+        self.assertEqual(q.code, 2)
+        self.assertIn("outside the workspace and RUNNER_TEMP", q.logs["scan"])
+        self.assertEqual(sorted(os.listdir(p.out_dir)), [sarif.FILE_NAME, junit.FILE_NAME, "reports"])
 
 
 # ------------------------------------------------------------------------------------------------ §9.3

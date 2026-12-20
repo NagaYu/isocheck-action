@@ -88,6 +88,15 @@ sandbox `https://sandbox-api.polar.sh`) with exactly `key`, `organization_id`, `
 `{"error": "ResourceNotFound", …}`; any other shape is `MISCONFIGURED` (fail-open, `PAID_UNVERIFIED`). A 429's
 `Retry-After` longer than the time left ends the check at once (RepoGrant BR-52).
 
+Two IsoCheck changes around it (ACTION-AUDIT.md §7, 2026-12-20). Before anything is sent, `wrapper/__main__.py`
+`KEY_SHAPE` (1–128 characters of `A–Z a–z 0–9 - _`) rejects a key of any other shape as `FREE_INVALID`, with no
+request and no cache; IsoCheck's keys are an upper-case UUID without a prefix (36 characters, T-10). **If the
+benefit's key prefix is ever set in Polar, check that the generated keys still match `KEY_SHAPE`** (a mismatch
+turns every paying customer free). And `wrapper/licence.py` `run()` keeps the decided state when the cache record
+cannot be written (L-2): the one place the copied code differs from RepoGrant's beyond the names, which
+`tests/test_t4_licence.py` `IC_ADDED` lists (`tries`). RepoGrant's and FlagParity's copies still have L-2: pass it on
+with the M1 step 6 hand-over (writing into their folders needs the owner).
+
 Where to look:
 
 - API change log: <https://polar.sh/docs/changelog/api.md>

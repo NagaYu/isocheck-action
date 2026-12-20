@@ -74,14 +74,17 @@ RENAMED = {"isocheck.licence-state/v1": "repogrant.licence-state/v1",
 # IsoCheck's additions to a copied file (§9.1 FREE_UNCONFIGURED, and the output file name), left out of the
 # comparison with RepoGrant's code; each must be there and must not be in RepoGrant's file.
 #   assigns: top-level assignments; defs: top-level functions; guards: `if not <name>(...)` statements inside
-#   functions; args: (function, parameter) added; tuple_items: string items added to top-level tuples
+#   functions; args: (function, parameter) added; tuple_items: string items added to top-level tuples;
+#   tries: (function, called name): a `try: <name>(...)` with one `except OSError` handler, unwrapped to the bare call
+#   (ACTION-AUDIT.md L-2, 2026-12-20: run() keeps the decided state when the cache record cannot be written)
 IC_ADDED = {
     "licence_state.py": {"assigns": {"FILENAME"}, "defs": {"free_unconfigured"}, "guards": set(), "args": set(),
-                         "tuple_items": {"FREE_UNCONFIGURED"}},
+                         "tuple_items": {"FREE_UNCONFIGURED"}, "tries": set()},
     "licence.py": {"assigns": {"_UUID"}, "defs": {"identifiers_set"}, "guards": {"identifiers_set"},
-                   "args": {("prepare", "benefit_id")}, "tuple_items": set()},
+                   "args": {("prepare", "benefit_id")}, "tuple_items": set(), "tries": {("run", "write_record")}},
 }
-NO_ADDITIONS = {"assigns": set(), "defs": set(), "guards": set(), "args": set(), "tuple_items": set()}
+NO_ADDITIONS = {"assigns": set(), "defs": set(), "guards": set(), "args": set(), "tuple_items": set(),
+                "tries": set()}
 IDENTIFIERS = ("ORGANIZATION_ID", "BENEFIT_ID")   # licence_config: RepoGrant's values vs IsoCheck's own
 T10_RECORD = os.path.join(DEV_REPO, "reports", "business-phase2-10", "sandbox-run.json")   # T-10's measurement
 
@@ -179,12 +182,33 @@ class T4Copy(unittest.TestCase):
             if isinstance(node, ast.FunctionDef):
                 node.body = [s for s in node.body if not T4Copy._is_guard(s, added["guards"])] or node.body
                 node.args.args = [a for a in node.args.args if (node.name, a.arg) not in added["args"]]
+                names = {c for f, c in added["tries"] if f == node.name}
+                if names:
+                    for sub in ast.walk(node):
+                        for field in ("body", "orelse"):
+                            stmts = getattr(sub, field, None)
+                            if isinstance(stmts, list):
+                                setattr(sub, field, [T4Copy._try_call(st, names) or st for st in stmts])
             if isinstance(node, ast.Tuple):
                 node.elts = [e for e in node.elts if not (isinstance(e, ast.Constant)
                                                           and e.value in added["tuple_items"])]
             if renames and isinstance(node, ast.Constant) and isinstance(node.value, str):
                 node.value = renames.get(node.value, node.value)
         return ast.dump(tree, include_attributes=False)
+
+    @staticmethod
+    def _try_call(stmt, names):
+        """The bare call statement of `try: <name>(...)` / `except OSError: ...` (IC_ADDED tries), else None."""
+        if not isinstance(stmt, ast.Try) or len(stmt.body) != 1 or len(stmt.handlers) != 1 or stmt.orelse \
+                or stmt.finalbody:
+            return None
+        call, h = stmt.body[0], stmt.handlers[0]
+        if not (isinstance(call, ast.Expr) and isinstance(call.value, ast.Call)
+                and isinstance(call.value.func, ast.Name) and call.value.func.id in names):
+            return None
+        if not (isinstance(h.type, ast.Name) and h.type.id == "OSError" and h.name is None):
+            return None
+        return call
 
     @staticmethod
     def _is_guard(stmt, names):
@@ -245,6 +269,9 @@ class T4Copy(unittest.TestCase):
             guarded = {n.name for n in funcs.values() for s in n.body if T4Copy._is_guard(s, added["guards"])}
             if added["guards"]:
                 self.assertEqual(guarded, {"run", "prepare"}, f)
+            for fn, name in added["tries"]:   # the wrapped call is there, exactly once, in that function
+                tries = [t for t in ast.walk(funcs[fn]) if T4Copy._try_call(t, {name})]
+                self.assertEqual(len(tries), 1, (f, fn, name))
             p = os.path.join(RG_ACTION, "wrapper", f)
             if os.path.isfile(p):
                 rg = ast.parse(read(p))

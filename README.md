@@ -27,7 +27,7 @@ is fixed in 1.1.0; GATE 2 was not re-run. Details: [GATE 2 for this version](#ga
 
 | Part | Version | Where it shows |
 |---|---|---|
-| This Action | `v1.0.1` (major tag `v1`) | `uses: NagaYu/isocheck-action@v1` |
+| This Action | `v1.0.2` (major tag `v1`) | `uses: NagaYu/isocheck-action@v1` |
 | The bundled detector | `1.1.0` | `isocheck_version` in every verdict JSON |
 | The verdict JSON format | `1` | `schema_version` in every verdict JSON |
 | The bundled vendor snapshots | captured `2026-11-18` (stale from 2027-03-19) | `snapshots_used` in a verdict; `SNAPSHOTS.md` |
@@ -37,6 +37,26 @@ is fixed in 1.1.0; GATE 2 was not re-run. Details: [GATE 2 for this version](#ga
 
 The Action's version and the detector's version are different numbers on purpose: the detector's `1.1.0` is part of
 the bytes of every verdict, and an Action release that changes only the wrapper does not change it.
+
+### Changes in `v1.0.2`
+
+`v1.0.2` changes only the wrapper; the detector, its snapshots, the price and the terms are unchanged. What you can
+see change:
+
+- **A configuration that crashes the detector now fails the step** (`2` by default, as an input error of that
+  target). Before, it counted as an internal error and passed with the default `on-error: warn` ("Exit codes").
+- **`path`, `head-path` and `base-path` must lead inside the workspace, and `out-dir` inside the workspace or
+  `$RUNNER_TEMP`** (absolute paths and symlinks included); otherwise the step fails with an input error before
+  anything runs ("Inputs").
+- **The detector does not read outside the tree**: a file or reference that leads outside it (`..`, an absolute path
+  or a symlink) makes the target an input error, where the public command line would read it ("Data, the
+  network and the cache", "Files written").
+- **A licence key that does not have the shape of a key is `FREE_INVALID`** and is not sent; a failure to save the
+  licence cache no longer turns a "not valid" answer into a paid run. The fail-open rule is described as it works
+  ("Licence states").
+- Logs, annotations and the job summary clean text from your files: the detector's error output has `::` and `##[`
+  broken up, control and bidirectional characters become U+FFFD, and the summary shows no link, mention or emoji made
+  from it ("How the Action runs").
 
 ## GATE 2 for this version: FAIL (disclosed, not re-run)
 
@@ -308,14 +328,14 @@ The result is `<out-dir>/isocheck-org.json` (`isocheck.org-scan/v1`). The summar
 |---|---|---|---|
 | `mode` | both | `scan` | `scan` \| `diff` \| `org` (see "Modes") |
 | `licence-key` | both | empty | The licence key, from a secret. Empty = free tier. Not used on a pull request from a fork (always free) |
-| `path` | both | empty (the workspace) | `scan` (and `diff` without `head-path`): the tree to check, relative to the workspace |
+| `path` | both | empty (the workspace) | `scan` (and `diff` without `head-path`): the tree to check, relative to the workspace (an absolute path, or a symlink, must lead inside the workspace) |
 | `targets` | both | empty (discovery) | One target per line, `name: path [path ...]` (see "Targets") |
 | `fail-severity` | both | `High` | The lowest severity of a `FINDING` that fails the run: `Critical` \| `High` \| `Medium` \| `Low` |
 | `indeterminate` | both | `warn` | `warn`: a target whose worst result is `INDETERMINATE` passes with a warning. `fail`: the Action exits 3 |
 | `analyzed-at` | both | empty (the UTC date at the start of the run) | `YYYY-MM-DD`, the date every detector run is given; the same for base and head and for every repository |
-| `out-dir` | both | empty (`$RUNNER_TEMP/isocheck-out`) | Where the verdict JSON and the paid files are written; relative to the workspace |
-| `base-path` | paid | empty | `diff`: the base checkout, relative to the workspace (required) |
-| `head-path` | both | empty (`path`) | `diff`: the head checkout, relative to the workspace |
+| `out-dir` | both | empty (`$RUNNER_TEMP/isocheck-out`) | Where the verdict JSON and the paid files are written; relative to the workspace (an absolute path, or a symlink, must lead inside the workspace or `$RUNNER_TEMP`) |
+| `base-path` | paid | empty | `diff`: the base checkout, relative to the workspace (required; must lead inside the workspace) |
+| `head-path` | both | empty (`path`) | `diff`: the head checkout, relative to the workspace (must lead inside the workspace) |
 | `repos` | paid | empty | `org`: the checked-out repositories, one path per line |
 | `repos-file` | paid | empty | `org`: a file in the workspace listing repository paths; pooled with `repos` |
 | `max-repos` | paid | `100` | `org`: scan at most this many repositories (a whole number of 1 or more) |
@@ -323,8 +343,8 @@ The result is `<out-dir>/isocheck-org.json` (`isocheck.org-scan/v1`). The summar
 | `fail-on-claim-withdrawn` | paid | `false` | `diff`: `true` also fails on `claim-withdrawn` |
 | `fail-on-claim-added` | paid | `false` | `diff`: `true` also fails on `claim-added` |
 | `on-licence-loss` | both | `free` | `free`: when the licence is lost, the run keeps the free meaning of its exit code. `fail`: the step exits at least 1 |
-| `on-input-error` | both | `fail` | `fail`: a target's input error (detector exit 2) fails the step with 2. `warn`: a warning and 0 |
-| `on-error` | both | `warn` | `warn`: an internal error of the wrapper is a warning and the step exits 0. `fail`: exit 2 |
+| `on-input-error` | both | `fail` | `fail`: a target's input error (detector exit 2, or the detector stopped on the target's files without a verdict) fails the step with 2. `warn`: a warning and 0 |
+| `on-error` | both | `warn` | `warn`: an internal error of the wrapper (including a detector that could not be started) is a warning and the step exits 0. `fail`: exit 2. It never covers a detector that ran and stopped on your files: that is an input error |
 
 - Values are matched exactly (`High`, not `high`). An invalid value of an input marked "both" is an input error in
   either tier (nothing is scanned, exit 2).
@@ -360,13 +380,20 @@ empty.
 | `0` | `0` |
 | `1` (a `FINDING` at or above `fail-severity`) | `1` |
 | `3` (`INDETERMINATE` only) | `indeterminate: warn` (default): `0` and a warning. `indeterminate: fail`: `3` |
-| `2` (input error: unreadable, unknown format, cannot be parsed) | `on-input-error: fail` (default): `2`. `on-input-error: warn`: `0` and a warning |
-| no verdict (an internal error) | `on-error: warn` (default): `0` and a warning. `on-error: fail`: `2` |
+| `2` (input error: unreadable, unknown format, cannot be parsed, a file or reference outside the tree), or the detector stopped on the target's files without a verdict (a crash) | `on-input-error: fail` (default): `2`. `on-input-error: warn`: `0` and a warning |
+| no verdict because the detector could not be started (an internal error) | `on-error: warn` (default): `0` and a warning. `on-error: fail`: `2` |
 
 The step returns the heaviest over all targets, in the order **2 > 1 > 3 > 0**. Before any target runs:
 
 - the bundled files do not match `vendor/MANIFEST.json`: **2**, the detector is not run (`on-error` does not apply);
-- an invalid input (the `targets` syntax, an unknown value, an unusable `path` or `out-dir`): **2**.
+- an invalid input (the `targets` syntax, an unknown value, an unusable `path` or `out-dir`, a `path`,
+  `head-path`, `base-path` or `out-dir` that leads outside where it may be): **2**.
+
+> **A configuration that crashes the detector fails the step.** Before `v1.0.2`, a target whose files made the
+> detector stop without a verdict counted as an internal error, so with the default `on-error: warn` the step passed
+> even when the same configuration had a `FINDING`. It is now an input error of that target (`2` by default; a
+> warning only with `on-input-error: warn`). In a paid `diff` the step exits `2`; the `gate` output is computed from
+> the targets that have a verdict and can still say `pass`, so use the step's exit code, not `gate` alone.
 
 Other modes:
 
@@ -391,27 +418,34 @@ Other modes:
 | `licence-state` | Tier | When |
 |---|---|---|
 | `FREE_NO_KEY` | free | `licence-key` is empty, or the run is for a pull request from a fork (GitHub does not pass secrets to such runs) |
-| `FREE_INVALID` | free | The licence service said the key is not valid (not found, revoked or disabled) |
+| `FREE_INVALID` | free | The licence service said the key is not valid (not found, revoked or disabled), or the key does not have the shape of a licence key (1 to 128 characters of `A`–`Z`, `a`–`z`, `0`–`9`, `-` and `_`, after surrounding whitespace is removed); then nothing is sent and no cache is used |
 | `FREE_EXPIRED` | free | The licence expired and its 14-day grace period has ended |
 | `FREE_UNCONFIGURED` | free | This build of the Action has not been set up for sale: every run is free whatever key is given, and nothing is sent |
 | `PAID_CACHED` | paid | A confirmation of the same key less than 24 hours old was found in the cache; no request was made |
 | `PAID_VERIFIED` | paid | The licence service confirmed the key on this run |
 | `PAID_EXPIRY_GRACE` | paid | The licence expired less than 14 days ago |
-| `PAID_UNVERIFIED` | paid | The licence service could not be reached or its answer could not be read, and nothing known says the licence has expired (fail-open) |
+| `PAID_UNVERIFIED` | paid | The licence service could not be reached, its answer could not be read, or it refused the request with an answer other than "not found" (see "Fail-open"), and nothing known says the licence has expired (fail-open) |
 
 - **Expiry notice**: from 30 days before the expiry date, the summary says when the licence expires. Licences do not
   renew: buy a new key and replace the secret.
 - **Grace period**: for 14 days after the expiry date the paid features stay on, with a warning on every run; then
   the run is free (`FREE_EXPIRED`). The grace period is a courtesy and does not extend the licence.
-- **Fail-open**: when the licence service does not answer (network failure, timeout, rate limit, server error) or
-  its answer cannot be read, the run stays paid (`PAID_UNVERIFIED`) with a warning instead of failing your CI. The
-  summary says whether the cause was "no answer in time" or "a problem on the Action's side (not your key)".
+- **Fail-open**: when the licence service does not answer (network failure, timeout, rate limit, server error),
+  its answer cannot be read, or it refuses the request with anything other than its documented "not found" answer
+  (for example HTTP 400, 401, 403, 413 or 422, a redirect, or a 404 of another shape: such answers are not about
+  the key, which has already been checked for shape), the run stays paid (`PAID_UNVERIFIED`) with a warning instead
+  of failing your CI. The summary says whether the cause was "no answer in time" or "a problem on the Action's side
+  (not your key)". After the licence service has answered that the key is not valid, a failure to record that answer
+  in the cache does not change it.
 - **An Action that is not set up for sale** (`FREE_UNCONFIGURED`) never fails open: fail-open is a courtesy to a
   configured Action that cannot reach the service, not a way to open the paid features without one.
 
 ## Data, the network and the cache
 
-- **The detector** reads only the files of your tree. It makes no network request and reads no clock: the Action
+- **The detector** reads only the files of your tree (the directory given by `path`, `head-path` or `base-path`,
+  or one repository in `org`). A target file or a reference (`dockerComposeFile`, `dockerFile`, Compose
+  `extends.file`) that leads outside the tree, by `..`, an absolute path or a symlink, is not read: the target is an
+  input error ("outside the input tree"). Whether such a path exists is still looked up. It makes no network request and reads no clock: the Action
   always passes it the date (`--analyzed-at`) and the bundled snapshots (`--snapshots`), so a `snapshots/` directory
   in your repository is never used.
 - **Without a licence key** (and on every run of a build that is not set up for sale) the Action's own code makes no
@@ -445,9 +479,13 @@ notice; it has not been checked for this README.
 | `reports/org/<i>/<n>.json` | paid | `org`: repository `i` (in path order), target `n` |
 | `isocheck-org.json` | paid | `org`: `isocheck.org-scan/v1` |
 
-Files of these names left by an earlier run are removed first; nothing else in `out-dir` is touched.
+Files of these names left by an earlier run are removed first; nothing else in `out-dir` is touched, except that a
+symlink named `reports`, `reports/base`, `reports/org` or `reports/org/<i>` is removed (the link only) and replaced by
+a directory. Every file is written through a new temporary file next to it and then renamed, so a symlink planted in
+`out-dir` is never written through.
 
-**`reports/<n>.json` is the same bytes as the public command line** run at the tree root on the same files:
+**`reports/<n>.json` is the same bytes as the public command line** (for a tree whose files and references stay
+inside it; see "Data") run at the tree root on the same files:
 `python3 -m isocheck <files…> --json --analyzed-at <D> --fail-severity <L> --snapshots <the bundled snapshots>`,
 whatever the licence state, the key, the mode, the network or the time of day, and whatever the runner's operating
 system: on Windows it is the bytes the public command line prints on Linux and macOS (see "How the Action runs").
@@ -473,16 +511,26 @@ file the verdict names for the key of its locator (a deterministic estimate, rec
   (cp1252) with CRLF line endings, and a verdict with a character outside that code page can stop it with an error
   (its exit code is still 1, so a CI step running it still fails). The Action's verdict JSON is therefore byte
   identical to the public command line's output on Linux and macOS, not to its output on Windows.
+- The launcher also refuses, after the detector is imported, to open or list any path whose real path is outside
+  the tree, the bundled code and the Python installation (a Python audit hook); the detector reports such a path as
+  an input error. The detector's code is unchanged.
+- When a target has no verdict, the detector's error output is shown in a log group. Each line is cleaned first:
+  control characters become U+FFFD, and `::` and `##[` are broken up (`: :`, `# #[`), so that nothing in your files
+  can be taken by the runner as a workflow command. Text from your files in annotations has control and
+  bidirectional characters replaced the same way; in the job summary, a zero-width space also goes after `@`, after
+  `:` (before a letter, a digit or `/`) and after `www`, so that it shows no link, mention or emoji made from it.
 - The detector always gets `--json`, `--snapshots <bundled snapshots>`, `--analyzed-at` and `--fail-severity`, and
   never `--indeterminate`: the Action decides what an `INDETERMINATE` means (`indeterminate`).
 - Only the wrapper reads the clock (the default `analyzed-at`, and the licence step's dates) and only the licence step
   uses the network.
 
-Runners it has been run on: GitHub's hosted `ubuntu-latest`, `windows-latest` and `macos-latest`, with the Python
-3.12 that `actions/setup-python` installs there (3.12.16 on Linux, 3.12.10 on Windows and macOS). On all three the
-verdict JSON was byte-identical to the public command line's output on Linux and macOS, and every output was
-byte-identical with the network blocked. Locally the outputs were also byte-identical on macOS (arm64) with Python
-3.10 to 3.13.
+Runners this version (`v1.0.2`) has been run on: GitHub's hosted `ubuntu-latest`, `windows-latest` and
+`macos-latest`, with the Python 3.12 that `actions/setup-python` installs there (3.12.16 on Linux, 3.12.10 on Windows
+and macOS), on 2026-12-20. On all three the verdict JSON was byte-identical to the public command line's output on
+Linux and macOS, and every output was byte-identical with the network blocked. On all three, a configuration that
+crashes the detector, a file whose text puts `##[` into the detector's error output, and a reference outside the tree
+each failed the step with an input error (`2`). Locally the outputs were also byte-identical on macOS (arm64) with
+Python 3.10 to 3.13.
 
 ## Limits
 

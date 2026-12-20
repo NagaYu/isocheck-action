@@ -38,6 +38,22 @@ to the public CLI's on Linux and macOS (the public CLI run directly on Windows s
 Nothing but these arguments reaches the detector: no mode, no licence state. Environment variables of this Action
 (IC_*) are removed from the child's environment, and -E makes it ignore PYTHON* variables. -B: no .pyc is written,
 neither in the tree nor in vendor/ (vendor_check rejects any).
+
+Reads stay in the tree (Action fix, ACTION-AUDIT.md A-4, 2026-12-20). The detector follows references
+(devcontainer.json `dockerComposeFile` / `dockerFile`, Compose `extends.file`) and symlinks wherever they point, and
+a YAML error quotes the offending line on stderr, which reached the job log. After the detector is imported and
+before `main` runs, LAUNCHER installs an audit hook (`sys.addaudithook`, Python 3.8+): an `open`, `os.listdir` or
+`os.scandir` of a path whose real path is not inside the input tree (the working directory), the vendor directory or
+the standard library raises PermissionError. The detector reports that as `isocheck: cannot read <path>: …` and
+exits 2 (an input error). The detector itself (vendor/) is unchanged; for a tree whose files and references stay
+inside it the verdict JSON is the same bytes as before (I-1). `os.path.isfile` (a stat, not audited) still sees
+whether an outside path exists; nothing of its content is read.
+
+A detector that ran but ended without a verdict is the target's failure (Action fix, ACTION-AUDIT.md A-1): a crash
+on the target's content (a traceback, stdout that is not a verdict, a code that disagrees with the verdict) is kind
+"input-error", so with the default `on-input-error: fail` the step fails. Before the fix it was "internal" and the
+default `on-error: warn` turned a FINDING that crashed the detector into exit 0. "internal" is now only a detector
+that could not be started.
 """
 import json
 import os
@@ -45,8 +61,21 @@ import subprocess
 import sys
 
 # One line, no double quotes (Windows command-line quoting). Imports only `sys` before sys.path[0] is replaced.
+# CONFINE (A-4) runs after the detector is imported and before main(): an audit hook that refuses to open or list
+# anything whose real path is outside the tree (the working directory), the vendor directory, the standard library
+# and the interpreter's other import directories (sys.path, whose first entry is now the vendor directory, never the
+# tree: lib-dynload, or DLLs on Windows, for a lazily imported extension module). `r` and `c` are the allowed roots
+# and the check; `h` is the hook (a lambda: one line, no `def`).
+CONFINE = ("import os; n = os.path.normcase; q = os.path.realpath; "
+           "r = tuple(sorted({n(q(x)) for x in (os.getcwd(), v, os.path.dirname(os.__file__)) + tuple(sys.path) "
+           "if x})); "
+           "c = lambda p: (lambda z: any(z == x or z.startswith(x.rstrip(os.sep) + os.sep) for x in r))(n(q(p))); "
+           "h = lambda ev, a: None if ev not in ('open', 'os.listdir', 'os.scandir') or isinstance(a[0], int) "
+           "or c(os.fsdecode(a[0]) if a[0] is not None else '.') "
+           "else (_ for _ in ()).throw(PermissionError('outside the input tree (IsoCheck Action)')); "
+           "sys.addaudithook(h); ")
 LAUNCHER = ("import sys; v = sys.argv.pop(1); sys.path[0] = v; sys.stdout.reconfigure(newline=chr(10)); "
-            "from isocheck.cli import main; sys.exit(main(sys.argv[1:]))")
+            "from isocheck.cli import main; " + CONFINE + "sys.exit(main(sys.argv[1:]))")
 
 VERDICT_CODES = (0, 1, 3)
 EXIT_USAGE = 2
@@ -80,8 +109,10 @@ def run(vendor_dir, tree, files, analyzed_at, fail_severity, python=None, enviro
     """Run the detector for one target. Returns a dict:
 
       kind      "verdict"      exit 0, 1 or 3 and stdout is a verdict JSON whose exit_code is that code
-                "input-error"  exit 2 and nothing on stdout (the detector's own usage / parse error, SPEC §4)
-                "internal"     anything else (could not start, crashed, stdout not a verdict, codes disagree)
+                "input-error"  exit 2 and nothing on stdout (the detector's own usage / parse error, SPEC §4), or
+                               (A-1) the detector ran and ended without a verdict: crashed, stdout not a verdict,
+                               codes disagree ("crash": True)
+                "internal"     the detector could not be started
       code      the process exit code (None when it could not start)
       stdout    the bytes printed (the verdict JSON, byte for byte, for kind "verdict")
       verdict   the parsed JSON (kind "verdict")
@@ -97,23 +128,26 @@ def run(vendor_dir, tree, files, analyzed_at, fail_severity, python=None, enviro
     err = p.stderr.decode("utf-8", "replace").strip().splitlines()
     # the detector's own message starts with "isocheck:" (a parse error continues over several lines)
     last = next((l for l in err if l.startswith("isocheck:")), err[-1] if err else "")[:300]
-    res = {"kind": "internal", "code": p.returncode, "stdout": p.stdout, "verdict": None, "message": last,
-           "stderr": p.stderr.decode("utf-8", "replace")}
+    # A-1: the detector ran; ending without a verdict is this target's failure (an input error), never "internal"
+    res = {"kind": "input-error", "code": p.returncode, "stdout": p.stdout, "verdict": None, "message": last,
+           "stderr": p.stderr.decode("utf-8", "replace"), "crash": False}
     if p.returncode == EXIT_USAGE and not p.stdout:
-        res["kind"] = "input-error"
         return res
+    res["crash"] = True
     if p.returncode in VERDICT_CODES:
         try:
             doc = json.loads(p.stdout.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
+        except (UnicodeDecodeError, ValueError, RecursionError):
             doc = None
         if (isinstance(doc, dict) and doc.get("schema_version") == SCHEMA_VERSION
                 and doc.get("exit_code") == p.returncode and isinstance(doc.get("class_verdicts"), dict)):
             res["kind"] = "verdict"
+            res["crash"] = False
             res["verdict"] = doc
             return res
-        res["message"] = "detector exited with %d without a verdict JSON%s" % (p.returncode,
-                                                                              (": " + last) if last else "")
+        res["message"] = "the detector stopped on this target's files without a verdict (exit %d)%s" % (
+            p.returncode, (": " + last) if last else "")
         return res
-    res["message"] = "detector exited with %d%s" % (p.returncode, (": " + last) if last else "")
+    res["message"] = "the detector stopped on this target's files without a verdict (exit %s)%s" % (
+        p.returncode, (": " + last) if last else "")
     return res

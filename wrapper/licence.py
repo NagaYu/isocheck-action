@@ -6,8 +6,11 @@ ca8a8ae8a917bf51f7e589d6f784a114dbebb187 (last change to the file: 15828bb; file
 224ac87aeab70a65a6253c234196546ff69781637a339b4e3da9fb5f7fc59397), itself copied from FlagParity (with FlagParity's
 J-78 rule in verify_with_retries, RG BR-52). Adapted for IsoCheck: the cache schema name, the cache-key prefix and
 the cache directory name, and the FREE_UNCONFIGURED guard (§9.1) at the top of run() and prepare(), with
-identifiers_set() and prepare()'s benefit_id parameter. The state machine (decide), the cache record and the retries
-are RepoGrant's unchanged (tests/test_t4_licence.py T4Copy). Section numbers (§2.x) and J-numbers below are
+identifiers_set() and prepare()'s benefit_id parameter; and (ACTION-AUDIT.md L-2, 2026-12-20) in run(), an OSError
+while writing the cache record no longer escapes: the decided state stays (before, the licence step's fail-open turned
+a definitive FREE_INVALID into PAID_UNVERIFIED) and nothing is saved. The state machine (decide), the cache record
+and the retries are RepoGrant's unchanged (tests/test_t4_licence.py T4Copy, which compares run() with that one
+`try` unwrapped). Section numbers (§2.x) and J-numbers below are
 FlagParity's design and decisions, which RepoGrant's design §2 and IsoCheck's design §9.1 inherit; RepoGrant's own are
 marked "RG".
 
@@ -325,5 +328,8 @@ def run(raw_key, cache_dir, cache_hit, adapter, provider_ref, clock=None, rng=No
     d = decide(key, record, verify, clock, rng, provider, org)
     save = d.record is not None and bool(cache_dir) and cache_hit != "true"
     if save:
-        write_record(cache_dir, d.record)
+        try:   # IsoCheck (ACTION-AUDIT.md L-2): a record that cannot be written leaves the decided state as it is
+            write_record(cache_dir, d.record)
+        except OSError:
+            save = False
     return d.doc, save

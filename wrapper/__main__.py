@@ -50,6 +50,17 @@ and <out-dir>/isocheck-diff.json; in the paid org <out-dir>/reports/org/<i>/<n>.
 target n) and <out-dir>/isocheck-org.json. Earlier runs' reports/<digits>.json, reports/base/<digits>.json,
 reports/org/<digits>/<digits>.json, isocheck.sarif, junit.xml, isocheck-diff.json and isocheck-org.json are removed
 first; nothing else in out-dir is touched.
+
+Action fix (ACTION-AUDIT.md, 2026-12-20):
+  * A-5: `path`, `head-path` and `base-path` must be inside the workspace (relative, or absolute inside it; their
+    real path, symlinks followed, is checked); `out-dir` inside the workspace or RUNNER_TEMP. Otherwise an input
+    error (2).
+  * A-3: files are written through a temporary file created exclusively next to them (never an existing name, so a
+    planted symlink is not followed) and then renamed. A symlink named reports/, reports/base/, reports/org/ or
+    reports/org/<i>/ in out-dir is removed (the link only) and replaced by a directory.
+  * A-2: the detector's stderr is printed line by line through gh.log_line (no workflow command can start in it).
+  * L-1: a licence key that is not 1-128 characters of [A-Za-z0-9_-] (the shape of a Polar licence key; IsoCheck's
+    keys are 36) is FREE_INVALID without any request or cache (KEY_SHAPE).
 """
 import argparse
 import json
@@ -58,6 +69,7 @@ import posixpath
 import re
 import shutil
 import sys
+import tempfile
 import traceback
 from datetime import date, datetime, timezone
 
@@ -82,6 +94,12 @@ OUT_DIR_DEFAULT = "isocheck-out"
 _REPORT_NAME = re.compile(r"^[0-9]+\.json$")
 _DIGITS = re.compile(r"^[0-9]+$")
 _DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+# L-1 (ACTION-AUDIT.md): the shape a licence key must have before anything is sent. Polar's keys are an upper-case
+# UUID, with an optional prefix and '-' (IsoCheck's benefit has no prefix: 36 characters, BUSINESS-PHASE2-10.md
+# §1.1). A key of any other shape cannot be valid, and a request with it could get a refusal other than the
+# documented 404 (which the adapter takes as fail-open, design §9.1). DEVELOPMENT.md M1 says to keep this in step
+# with the benefit's key settings.
+KEY_SHAPE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 CHOICES = {
     "mode": ("scan", "diff", "org"),
@@ -152,6 +170,25 @@ def _under(ws, raw):
     return os.path.normpath(raw if os.path.isabs(raw) else os.path.join(ws, raw))
 
 
+def _inside_real(p, roots):
+    """True when the real path of p (symlinks followed) is one of roots' real paths or inside one (A-3, A-5)."""
+    rp = os.path.normcase(os.path.realpath(p))
+    for r in roots:
+        rr = os.path.normcase(os.path.realpath(r))
+        if rp == rr or rp.startswith(rr.rstrip(os.sep) + os.sep):
+            return True
+    return False
+
+
+def _in_workspace(ws, raw, name, problems):
+    """A-5: the path of input `name` (path, head-path, base-path), or None with a problem when it is outside."""
+    p = _under(ws, raw)
+    if not _inside_real(p, [ws]):
+        problems.append("%s: %r is outside the workspace (give a path inside it)" % (name, raw))
+        return None
+    return p
+
+
 def _tree_rel(ws, tree):
     try:
         if os.path.commonpath([ws, tree]) != ws:
@@ -167,11 +204,29 @@ def _remove_file(p):
         os.remove(p)
 
 
+def _real_dir(d):
+    """A-3: d as a directory of its own. A symlink at d (for example planted in an out-dir inside the workspace) is
+    removed, the link only, so that nothing is written where it points."""
+    if os.path.islink(d):
+        os.remove(d)
+    os.makedirs(d, exist_ok=True)
+    if os.path.islink(d) or not os.path.isdir(d):
+        raise OSError("not a directory: %s" % d)
+    return d
+
+
 def _prepare_out(out_dir, with_base=False):
-    rd = os.path.join(out_dir, REPORTS_DIR)
-    os.makedirs(rd, exist_ok=True)
+    os.makedirs(out_dir, exist_ok=True)
+    rd = _real_dir(os.path.join(out_dir, REPORTS_DIR))
     bd = os.path.join(rd, BASE_REPORTS)
     od = os.path.join(rd, org.REPORTS_SUBDIR)
+    for d in (bd, od):
+        if os.path.islink(d):
+            os.remove(d)
+    if os.path.isdir(od):
+        for n in os.listdir(od):
+            if _DIGITS.match(n) and os.path.islink(os.path.join(od, n)):
+                os.remove(os.path.join(od, n))
     dirs = [rd, bd]
     if os.path.isdir(od) and not os.path.islink(od):
         dirs += [os.path.join(od, n) for n in sorted(os.listdir(od)) if _DIGITS.match(n)]
@@ -185,15 +240,25 @@ def _prepare_out(out_dir, with_base=False):
     for name in PAID_FILES:   # a paid run's files never outlive it into a free run (§5.2)
         _remove_file(os.path.join(out_dir, name))
     if with_base:
-        os.makedirs(bd, exist_ok=True)
+        _real_dir(bd)
     return rd
 
 
 def _write_bytes(p, data):
-    tmp = p + ".tmp"
-    with open(tmp, "wb") as fh:
-        fh.write(data)
-    os.replace(tmp, p)
+    """A-3: the temporary file is created exclusively (a new random name, O_EXCL), so an existing name, and a
+    symlink planted under it, is never opened; the rename then replaces the name itself, never a link's target."""
+    d, base = os.path.split(os.path.abspath(p))
+    fd, tmp = tempfile.mkstemp(prefix="." + base + ".", suffix=".tmp", dir=d)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, p)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     return os.path.abspath(p)
 
 
@@ -245,9 +310,10 @@ def _run_target(run, rd, name, files, kind, python, env, side=None):
          "report": res["stdout"] if res["kind"] == "verdict" else None}
     if res["kind"] == "verdict":
         t["report_path"] = _write_report(rd, n, res["stdout"])
-    else:
-        sys.stdout.write("::group::IsoCheck %starget %d detector stderr\n%s\n::endgroup::\n"
-                         % (label + " " if label else "", n, (res.get("stderr") or "").replace("::", ": :")))
+    else:   # A-2: no line of the detector's stderr can be read by the runner as a workflow command
+        gh.command("group", "IsoCheck %starget %d detector stderr" % (label + " " if label else "", n))
+        sys.stdout.write("".join(gh.log_line(line) + "\n" for line in (res.get("stderr") or "").splitlines()))
+        gh.command("endgroup", "")
         if res["kind"] == "internal":
             run["internal_errors"].append("%starget %d (%s): %s" % (label + " " if label else "", n, name,
                                                                     res.get("message")))
@@ -317,7 +383,9 @@ def _diff_inputs(run, opts, ws, problems):
     if not opts["base_path"]:
         problems.append("base-path: required for mode diff (the base checkout)")
         return
-    base = _under(ws, opts["base_path"])
+    base = _in_workspace(ws, opts["base_path"], "base-path", problems)
+    if base is None:
+        return
     if not os.path.isdir(base):
         problems.append("base-path: %r is not a directory" % (opts["base_path"],))
         return
@@ -411,11 +479,11 @@ def scan(env, clock=utc_today, python=None, tier="free", lic=None, licence_notes
     else:
         ws = os.path.abspath(ws)
         tree_raw = opts["head_path"] if (opts["mode"] == "diff" and opts["head_path"]) else opts["path"]
-        tree = _under(ws, tree_raw)
-        if not os.path.isdir(tree):
-            problems.append("%s: %r is not a directory" % ("head-path" if (opts["mode"] == "diff" and
-                                                                          opts["head_path"]) else "path", tree_raw))
-        run["tree"], run["tree_rel"] = tree, _tree_rel(ws, tree)
+        tree_name = "head-path" if (opts["mode"] == "diff" and opts["head_path"]) else "path"
+        tree = _in_workspace(ws, tree_raw, tree_name, problems)
+        if tree is not None and not os.path.isdir(tree):
+            problems.append("%s: %r is not a directory" % (tree_name, tree_raw))
+        run["tree"], run["tree_rel"] = tree, _tree_rel(ws, tree) if tree is not None else None
         if run["diff_on"]:
             _diff_inputs(run, opts, ws, problems)
         try:
@@ -423,6 +491,9 @@ def scan(env, clock=utc_today, python=None, tier="free", lic=None, licence_notes
                 env.get("RUNNER_TEMP") or "", OUT_DIR_DEFAULT)
             if not opts["out_dir"] and not env.get("RUNNER_TEMP"):
                 raise OSError("RUNNER_TEMP is not set")
+            if opts["out_dir"] and not _inside_real(out, [ws] + ([env["RUNNER_TEMP"]] if env.get("RUNNER_TEMP")
+                                                                 else [])):
+                raise OSError("%r is outside the workspace and RUNNER_TEMP" % (opts["out_dir"],))
             run["out_dir"] = out
         except OSError as e:
             problems.append("out-dir: %s" % e)
@@ -671,6 +742,11 @@ def _key(env):
     return "" if fork_head(env) else env.get(KEY_ENV, "")
 
 
+def key_shape_ok(key):
+    """L-1: the normalised key has the shape of a licence key (KEY_SHAPE). '' is not judged here (no key)."""
+    return bool(KEY_SHAPE.match(key))
+
+
 def cmd_licence_prep(work, env):
     """The cache key (a hash only), the restore prefix and the emptied cache directory; all '' without a key, for a
     fork, without RUNNER_TEMP, or while the identifiers are unset (the cache steps are skipped then)."""
@@ -678,7 +754,7 @@ def cmd_licence_prep(work, env):
     try:
         from . import licence, licence_config   # RG J-85: the licence steps only
         rt = env.get("RUNNER_TEMP") or ""
-        if rt and os.path.isabs(rt):
+        if rt and os.path.isabs(rt) and key_shape_ok(licence.normalise_key(_key(env))):   # L-1: no cache
             ref = licence_config.provider_ref()
             outs = licence.prepare(_key(env), rt, licence.SystemClock(), licence_config.PROVIDER,
                                    ref.get("organization_id"), ref.get("benefit_id"))
@@ -697,6 +773,19 @@ def cmd_licence(work, env):
     configured = licence.identifiers_set(ref.get("organization_id"), ref.get("benefit_id"))
     doc = licence_state.free_no_key() if configured else licence_state.free_unconfigured()
     save = False
+    key = licence.normalise_key(_key(env))
+    if configured and key and not key_shape_ok(key):
+        # L-1: a key of another shape cannot be valid: FREE_INVALID, nothing sent, no cache read or written. The
+        # document carries the key hash's first 8 hex digits, as every state decided for a key does.
+        doc = licence_state.make("FREE_INVALID", None, licence.key_hash(licence_config.PROVIDER,
+                                                                        ref.get("organization_id"), key)[:8])
+        try:
+            _write_json(work, LICENCE, doc)
+        except OSError:
+            pass
+        gh.set_output("tier", licence_state.mode(doc))
+        gh.set_output("cache-save", "false")
+        return
     try:
         _write_json(work, LICENCE, doc)
         new, save = licence.run(_key(env), env.get("IC_CACHE_PATH", ""), env.get("IC_CACHE_HIT", ""),
@@ -706,7 +795,7 @@ def cmd_licence(work, env):
     except Exception as e:
         save = False
         record_error(work, "licence", "the licence step failed (%s)" % type(e).__name__)
-        if configured and licence.normalise_key(_key(env)):   # fail-open for a configured build (RG, FP J-61)
+        if configured and key:   # fail-open for a configured build (RG, FP J-61)
             doc = licence_state.make("PAID_UNVERIFIED", unverified_cause="action_side")
         try:
             _write_json(work, LICENCE, doc)

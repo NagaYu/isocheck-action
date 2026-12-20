@@ -336,7 +336,7 @@ class Published(unittest.TestCase):
 # ================================================================================================== sales start
 # The sales start (BUSINESS-SALES-START.md): the README's price line names the checkout, the support contact is the
 # product's own alias (never a personal address), and MANIFEST records the public release the bundle is tied to.
-CURRENT_VERSION = "v1.0.1"
+CURRENT_VERSION = "v1.0.2"
 CHECKOUT_URL = "https://buy.polar.sh/polar_cl_Wv8g8vsFFHTPExyv3x4oS1ErvBbsTKUjmg9I021cgqi"
 SUPPORT = "isocheck@icloud.com"
 PUBLIC_RELEASE = {"repo": "NagaYu/isocheck", "tag": "v1.1.0", "commit": "d9c675e4c941f9c442725b19e4e24ac604c3af51"}
@@ -385,6 +385,26 @@ class SalesStart(unittest.TestCase):
         self.assertIn(TERMS_APPLIES, flat(header("LICENSE-PAID-TERMS.md")))
         self.assertIn(TERMS_VERSION, read("LICENSE-PAID-TERMS.md"))
         self.assertNotIn(CURRENT_VERSION, read("EULA.md") + read("LICENSE-PAID-TERMS.md"))
+
+
+class ActionFixRelease(unittest.TestCase):
+    """The Action fix (ACTION-AUDIT.md §7) is published as CURRENT_VERSION: the README names it where it says what
+    changed, in the exit-code note and in the runner sentence (measured again for this version)."""
+
+    def test_changes_section_names_the_version(self):
+        changes = flat(section(section(read("README.md"), "Versions"), "Changes in `%s`" % CURRENT_VERSION, level=3))
+        self.assertIn("`%s` changes only the wrapper; the detector, its snapshots, the price and the terms are "
+                      "unchanged." % CURRENT_VERSION, changes)
+        for p in ("now fails the step", "inside the workspace", "does not read outside the tree", "`FREE_INVALID`",
+                  "U+FFFD"):
+            self.assertIn(p, changes)
+
+    def test_exit_code_note_and_runner_sentence_name_the_version(self):
+        self.assertIn("Before `%s`, a target whose files made the detector stop without a verdict" % CURRENT_VERSION,
+                      flat(section(read("README.md"), "Exit codes")))
+        how = flat(section(read("README.md"), "How the Action runs"))
+        self.assertIn("Runners this version (`%s`) has been run on:" % CURRENT_VERSION, how)
+        self.assertNotIn("Before this version", read("README.md"))
 
 
 # ================================================================================================== action.yml
@@ -961,9 +981,13 @@ class LicenceTexts(unittest.TestCase):
     def test_free_licence_text_is_not_taken_from_earlier_products(self):
         """No run of 12 words (outside the capitalised disclaimers) is shared with the RepoGrant or FlagParity
         EULA."""
+        # §8 states a fact, not a licence term, in the same six words as RepoGrant's EULA §8 (the public main's
+        # aba7af4, 2026-12-11, made outside this repository; this test skips there). That one sentence is left out.
+        fact = "The Action is listed on GitHub Marketplace."
+
         def grams(text):
             paras = [p for p in re.split(r"\n\s*\n", text) if sum(c.isupper() for c in p) < 0.5 * max(
-                1, sum(c.isalpha() for c in p))]
+                1, sum(c.isalpha() for c in p)) and p.strip() != fact]
             words = re.findall(r"[a-z0-9']+", " ".join(paras).lower())
             return {tuple(words[i:i + 12]) for i in range(len(words) - 11)}
         ours = grams(read("EULA.md"))
